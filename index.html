@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>پنالتی حرفه‌ای</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+        body {
+            background: radial-gradient(circle at center, #1a1a2e 0%, #0a0a15 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; font-family: 'Segoe UI', Tahoma, sans-serif; color: #fff; overflow: hidden;
+        }
+        #game-container { position: relative; width: 100%; max-width: 500px; padding: 10px; }
+        canvas { width: 100%; height: auto; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); touch-action: none; }
+        
+        #scoreboard {
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(255,255,255,0.1); backdrop-filter: blur(10px);
+            padding: 12px 20px; border-radius: 12px; margin-bottom: 10px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .stat { text-align: center; }
+        .stat-label { font-size: 12px; color: #aaa; margin-bottom: 4px; }
+        .stat-value { font-size: 24px; font-weight: bold; color: #00ff88; }
+        
+        #controls {
+            display: flex; gap: 10px; margin-top: 15px; width: 100%;
+            transition: opacity 0.3s;
+        }
+        .btn {
+            flex: 1; padding: 16px; font-size: 20px; font-weight: bold;
+            border: none; border-radius: 12px; color: #fff; cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            transition: transform 0.1s, background 0.3s;
+        }
+        .btn:active { transform: scale(0.95); }
+        .btn-left { background: linear-gradient(135deg, #e94560, #c62a45); }
+        .btn-center { background: linear-gradient(135deg, #0f3460, #1a1a2e); }
+        .btn-right { background: linear-gradient(135deg, #00b894, #009975); }
+        
+        #message {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 48px; font-weight: 900; text-align: center;
+            text-shadow: 0 0 20px #fff, 0 0 40px #00ff88; pointer-events: none;
+            opacity: 0; transition: opacity 0.3s; z-index: 10;
+        }
+        #message.show { opacity: 1; animation: pop 0.5s ease-out; }
+        @keyframes pop {
+            0% { transform: translate(-50%, -50%) scale(0.5); }
+            50% { transform: translate(-50%, -50%) scale(1.2); }
+            100% { transform: translate(-50%, -50%) scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="scoreboard">
+            <div class="stat">
+                <div class="stat-label">پنالتی</div>
+                <div class="stat-value" id="shots">0/5</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">گل‌ها</div>
+                <div class="stat-value" id="goals">0</div>
+            </div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div id="controls">
+            <button class="btn btn-left" onclick="shoot('left')">⬅️</button>
+            <button class="btn btn-center" onclick="shoot('center')">⏺</button>
+            <button class="btn btn-right" onclick="shoot('right')">➡️</button>
+        </div>
+        <div id="message"></div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+        tg.setHeaderColor('#1a1a2e');
+        tg.setBackgroundColor('#0a0a15');
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const messageEl = document.getElementById('message');
+        const shotsEl = document.getElementById('shots');
+        const goalsEl = document.getElementById('goals');
+        const controlsEl = document.getElementById('controls');
+
+        // اندازه‌ی بوم
+        function resize() {
+            const container = document.getElementById('game-container');
+            canvas.width = container.clientWidth;
+            canvas.height = canvas.width * 0.75;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // ==================== صدا با Web Audio ====================
+        let audioCtx;
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        function playBeep(freq, duration, type = 'sine', vol = 0.1) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        function soundKick() { playBeep(150, 0.1, 'square', 0.2); }
+        function soundGoal() { 
+            playBeep(523, 0.15, 'sine', 0.2); 
+            setTimeout(() => playBeep(659, 0.15, 'sine', 0.2), 150);
+            setTimeout(() => playBeep(784, 0.3, 'sine', 0.2), 300);
+        }
+        function soundSave() { playBeep(200, 0.2, 'sawtooth', 0.15); }
+
+        // ==================== وضعیت بازی ====================
+        let state = {
+            shots: 0, goals: 0, maxShots: 5,
+            animating: false, gameOver: false
+        };
+
+        // مختصات زمین
+        const field = {
+            goalW: 0, goalH: 0,
+            goalX: 0, goalY: 0,
+            groundY: 0
+        };
+
+        function updateField() {
+            field.goalW = canvas.width * 0.7;
+            field.goalH = field.goalW * 0.4;
+            field.goalX = (canvas.width - field.goalW) / 2;
+            field.goalY = canvas.height * 0.15;
+            field.groundY = canvas.height * 0.85;
+        }
+
+        // ==================== اجزای بازی ====================
+        let ball = { x: 0, y: 0, r: 0, scale: 1, rotation: 0 };
+        let keeper = { x: 0, y: 0, w: 0, h: 0, targetX: 0, dir: 0 };
+        let particles = [];
+        let shake = { x: 0, y: 0, intensity: 0 };
+
+        function resetPositions() {
+            updateField();
+            ball.x = canvas.width / 2;
+            ball.y = field.groundY;
+            ball.r = canvas.width * 0.025;
+            ball.scale = 1;
+            ball.rotation = 0;
+            keeper.w = canvas.width * 0.08;
+            keeper.h = field.goalH * 0.6;
+            keeper.x = canvas.width / 2;
+            keeper.y = field.goalY + field.goalH - keeper.h;
+            keeper.targetX = keeper.x;
+            keeper.dir = 0;
+        }
+        resetPositions();
+
+        // ==================== رسم ====================
+        function drawField() {
+            // آسمان
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, field.groundY);
+            skyGrad.addColorStop(0, '#0a0a15');
+            skyGrad.addColorStop(1, '#16213e');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, canvas.width, field.groundY);
+
+            // چمن
+            const grassGrad = ctx.createLinearGradient(0, field.groundY, 0, canvas.height);
+            grassGrad.addColorStop(0, '#1b5e20');
+            grassGrad.addColorStop(1, '#0d3b11');
+            ctx.fillStyle = grassGrad;
+            ctx.fillRect(0, field.groundY, canvas.width, canvas.height - field.groundY);
+
+            // خطوط چمن
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.height; i += 15) {
+                ctx.beginPath();
+                ctx.moveTo(0, field.groundY + i);
+                ctx.lineTo(canvas.width, field.groundY + i);
+                ctx.stroke();
+            }
+
+            // خط پنالتی
+            ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(field.goalX - 20, field.goalY + field.goalH + 30);
+            ctx.lineTo(field.goalX + field.goalW + 20, field.goalY + field.goalH + 30);
+            ctx.stroke();
+        }
+
+        function drawGoal() {
+            // تیرک‌ها
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = '#fff';
+            ctx.shadowBlur = 10;
+            const postW = 6;
+            // تیرک چپ
+            ctx.fillRect(field.goalX - postW, field.goalY, postW, field.goalH);
+            // تیرک راست
+            ctx.fillRect(field.goalX + field.goalW, field.goalY, postW, field.goalH);
+            // تیر افقی
+            ctx.fillRect(field.goalX - postW, field.goalY - postW, field.goalW + postW * 2, postW);
+
+            // تور
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= field.goalW; i += 15) {
+                ctx.beginPath();
+                ctx.moveTo(field.goalX + i, field.goalY);
+                ctx.lineTo(field.goalX + i, field.goalY + field.goalH);
+                ctx.stroke();
+            }
+            for (let i = 0; i <= field.goalH; i += 15) {
+                ctx.beginPath();
+                ctx.moveTo(field.goalX, field.goalY + i);
+                ctx.lineTo(field.goalX + field.goalW, field.goalY + i);
+                ctx.stroke();
+            }
+        }
+
+        function drawKeeper() {
+            const kx = keeper.x;
+            const ky = keeper.y;
+            const kw = keeper.w;
+            const kh = keeper.h;
+
+            // سایه
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.beginPath();
+            ctx.ellipse(kx, ky + kh, kw * 0.8, kh * 0.15, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // بدن
+            ctx.fillStyle = '#00ff88';
+            ctx.shadowColor = '#00ff88';
+            ctx.shadowBlur = 15;
+            ctx.fillRect(kx - kw/2, ky, kw, kh * 0.6);
+
+            // سر
+            ctx.beginPath();
+            ctx.arc(kx, ky - kw * 0.2, kw * 0.3, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffdbac';
+            ctx.fill();
+
+            // دست‌ها (بسته به جهت)
+            ctx.fillStyle = '#00cc66';
+            const armLen = kw * 1.2;
+            ctx.fillRect(kx - kw/2 - armLen * 0.6, ky + kh * 0.1, armLen, kw * 0.25);
+            ctx.fillRect(kx + kw/2 - armLen * 0.4, ky + kh * 0.1, armLen, kw * 0.25);
+
+            ctx.shadowBlur = 0;
+        }
+
+        function drawBall() {
+            ctx.save();
+            ctx.translate(ball.x, ball.y);
+            ctx.rotate(ball.rotation);
+            const r = ball.r * ball.scale;
+            
+            // سایه
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.beginPath();
+            ctx.ellipse(0, r * 0.8, r * 0.9, r * 0.3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // توپ
+            const grad = ctx.createRadialGradient(-r*0.3, -r*0.3, r*0.1, 0, 0, r);
+            grad.addColorStop(0, '#ffffff');
+            grad.addColorStop(1, '#cccccc');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            
+            // پنج‌ضلعی‌های مشکی
+            ctx.fillStyle = '#222';
+            for (let i = 0; i < 5; i++) {
+                const angle = (i / 5) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.arc(Math.cos(angle) * r * 0.5, Math.sin(angle) * r * 0.5, r * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.restore();
+        }
+
+        function drawParticles() {
+            particles.forEach(p => {
+                ctx.fillStyle = `rgba(255, 215, 0, ${p.life})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // ==================== انیمیشن ====================
+        function animateShoot(direction) {
+            if (state.animating || state.gameOver) return;
+            state.animating = true;
+            state.shots++;
+            shotsEl.textContent = `${state.shots}/${state.maxShots}`;
+            initAudio();
+            soundKick();
+
+            // جهت دروازه‌بان (با ۳۰٪ شانس اشتباه)
+            const dirs = ['left', 'center', 'right'];
+            let keeperDirChoice = dirs[Math.floor(Math.random() * 3)];
+            // برای اینکه ربات خیلی سخت نباشه
+            if (Math.random() < 0.3) keeperDirChoice = dirs[Math.floor(Math.random() * 3)];
+
+            // هدف
+            let targetX, targetY;
+            if (direction === 'left') { targetX = field.goalX + field.goalW * 0.15; targetY = field.goalY + field.goalH * 0.3; }
+            else if (direction === 'center') { targetX = field.goalX + field.goalW * 0.5; targetY = field.goalY + field.goalH * 0.2; }
+            else { targetX = field.goalX + field.goalW * 0.85; targetY = field.goalY + field.goalH * 0.3; }
+
+            // موقعیت دروازه‌بان
+            if (keeperDirChoice === 'left') keeper.targetX = field.goalX + keeper.w;
+            else if (keeperDirChoice === 'right') keeper.targetX = field.goalX + field.goalW - keeper.w;
+            else keeper.targetX = field.goalX + field.goalW / 2;
+
+            const startX = ball.x, startY = ball.y;
+            const startKeeperX = keeper.x;
+            let t = 0;
+            const duration = 60;
+
+            const interval = setInterval(() => {
+                t++;
+                const p = t / duration;
+                // منحنی پرواز توپ
+                ball.x = startX + (targetX - startX) * p;
+                ball.y = startY + (targetY - startY) * p - Math.sin(p * Math.PI) * 80;
+                ball.scale = 1 - p * 0.6;
+                ball.rotation += 0.3;
+
+                // حرکت دروازه‌بان
+                keeper.x = startKeeperX + (keeper.targetX - startKeeperX) * Math.min(p * 1.5, 1);
+
+                // لرزش موقع ضربه
+                if (t < 5) {
+                    shake.intensity = 5 - t;
+                } else {
+                    shake.intensity = 0;
+                }
+
+                if (t >= duration) {
+                    clearInterval(interval);
+                    state.animating = false;
+
+                    // نتیجه
+                    const scored = (keeperDirChoice !== direction);
+                    if (scored) {
+                        state.goals++;
+                        goalsEl.textContent = state.goals;
+                        soundGoal();
+                        showMessage('⚽ GOAL!', '#00ff88');
+                        createParticles(targetX, targetY);
+                        shake.intensity = 10;
+                    } else {
+                        soundSave();
+                        showMessage('🧤 سیو شد!', '#e94560');
+                        shake.intensity = 5;
+                    }
+
+                    // ریست
+                    setTimeout(() => {
+                        ball.x = canvas.width / 2;
+                        ball.y = field.groundY;
+                        ball.scale = 1;
+                        ball.rotation = 0;
+                        keeper.x = canvas.width / 2;
+                        keeper.targetX = canvas.width / 2;
+                        shake.intensity = 0;
+
+                        if (state.shots >= state.maxShots) {
+                            endGame();
+                        }
+                    }, 800);
+                }
+            }, 1000 / 60);
+        }
+
+        function createParticles(x, y) {
+            for (let i = 0; i < 30; i++) {
+                particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 10,
+                    vy: (Math.random() - 0.5) * 10 - 3,
+                    r: Math.random() * 4 + 2,
+                    life: 1
+                });
+            }
+        }
+
+        function updateParticles() {
+            particles = particles.filter(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.2;
+                p.life -= 0.02;
+                return p.life > 0;
+            });
+        }
+
+        function showMessage(text, color) {
+            messageEl.textContent = text;
+            messageEl.style.color = color;
+            messageEl.style.textShadow = `0 0 20px ${color}, 0 0 40px ${color}`;
+            messageEl.classList.add('show');
+            setTimeout(() => messageEl.classList.remove('show'), 1500);
+        }
+
+        function endGame() {
+            state.gameOver = true;
+            controlsEl.style.opacity = '0.3';
+            controlsEl.style.pointerEvents = 'none';
+            
+            let finalMsg = '';
+            if (state.goals >= 4) finalMsg = '🏆 فوق‌العاده بودی!';
+            else if (state.goals >= 3) finalMsg = '👏 خوب بود!';
+            else if (state.goals >= 2) finalMsg = '😊 بد نبود!';
+            else finalMsg = '😅 دفعه بعد بهتر می‌شی!';
+            
+            setTimeout(() => {
+                showMessage(finalMsg, '#ffdbac');
+                // ارسال نتیجه به تلگرام
+                tg.sendData(JSON.stringify({ goals: state.goals, shots: state.maxShots }));
+            }, 500);
+        }
+
+        // ==================== حلقه بازی ====================
+        function gameLoop() {
+            // لرزش صفحه
+            let offsetX = 0, offsetY = 0;
+            if (shake.intensity > 0) {
+                offsetX = (Math.random() - 0.5) * shake.intensity;
+                offsetY = (Math.random() - 0.5) * shake.intensity;
+                shake.intensity *= 0.9;
+            }
+            
+            ctx.save();
+            ctx.translate(offsetX, offsetY);
+            
+            drawField();
+            drawGoal();
+            drawKeeper();
+            drawBall();
+            drawParticles();
+            updateParticles();
+            
+            ctx.restore();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        function shoot(direction) {
+            animateShoot(direction);
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
