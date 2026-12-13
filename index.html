@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>فوتبال حرفه‌ای - Ultimate Pro</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background: radial-gradient(circle at center, #1a1a2e 0%, #0a0a15 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; color: #fff; overflow: hidden; }
+        
+        .screen { display: none; flex-direction: column; align-items: center; width: 100%; height: 100%; padding: 15px; overflow-y: auto; position: absolute; top: 0; left: 0; z-index: 100; background: #0a0a15; }
+        .screen.active { display: flex; }
+        h2 { margin-bottom: 10px; color: #00ff88; text-shadow: 0 0 10px #00ff88; font-size: 22px; }
+        
+        .top-bar { width: 100%; display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.1); }
+        .coin-display { font-size: 20px; font-weight: bold; color: #FFD700; text-shadow: 0 0 5px #FFD700; }
+
+        .btn { width: 100%; max-width: 350px; padding: 15px; margin: 8px 0; border: none; border-radius: 12px; font-size: 16px; font-weight: bold; color: #fff; cursor: pointer; text-align: center; transition: 0.2s; display: flex; justify-content: center; align-items: center; gap: 10px; }
+        .btn:active { transform: scale(0.95); }
+        .btn-play { background: linear-gradient(135deg, #00b894, #009975); box-shadow: 0 4px 15px rgba(0, 185, 148, 0.4); }
+        .btn-league { background: linear-gradient(135deg, #e94560, #c62a45); box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4); }
+        .btn-market { background: linear-gradient(135deg, #0f3460, #1a1a2e); }
+        .btn-back { background: #333; margin-top: 15px; margin-bottom: 20px; }
+
+        .player-list { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 50px; }
+        .player-item { background: rgba(255,255,255,0.05); border-radius: 10px; padding: 10px 15px; display: flex; flex-direction: column; gap: 5px; border-right: 4px solid #555; }
+        .player-item.bought { border-right-color: #00ff88; }
+        .player-item.equipped { border-right-color: #FFD700; background: rgba(255,215,0,0.1); }
+        .player-info { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+        .p-name { font-size: 15px; font-weight: bold; }
+        .p-rating { font-size: 12px; color: #FFD700; font-weight: bold; }
+        
+        .buy-btn, .select-btn { background: #00ff88; color: #000; border: none; padding: 8px 12px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .select-btn { background: #e94560; color: #fff; }
+        .upgrade-btn { background: #f39c12; color: #fff; border: none; padding: 5px 10px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 12px; }
+
+        #game-container { position: relative; width: 100%; max-width: 500px; padding: 10px; display: none; opacity: 0; transition: opacity 0.5s; flex-direction: column; align-items: center; z-index: 200; background: #0a0a15; height: 100%; justify-content: center;}
+        canvas { width: 100%; height: auto; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); touch-action: none; }
+        
+        #scoreboard { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.1); padding: 10px 20px; border-radius: 12px; margin-bottom: 10px; width: 100%; border: 1px solid rgba(255,255,255,0.2); }
+        .stat { text-align: center; }
+        .stat-label { font-size: 12px; color: #aaa; }
+        .stat-value { font-size: 20px; font-weight: bold; color: #00ff88; }
+        
+        #hint { position: absolute; bottom: 60px; font-size: 14px; color: #fff; opacity: 0.8; animation: pulse 1.5s infinite; pointer-events: none; text-align: center; width: 100%; }
+        @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
+
+        #message { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 48px; font-weight: 900; text-align: center; text-shadow: 0 0 20px #fff, 0 0 40px #00ff88; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 10; }
+        #message.show { opacity: 1; animation: pop 0.5s ease-out; }
+        @keyframes pop { 0% { transform: translate(-50%, -50%) scale(0.5); } 50% { transform: translate(-50%, -50%) scale(1.2); } 100% { transform: translate(-50%, -50%) scale(1); } }
+    </style>
+</head>
+<body>
+    <div id="menu-screen" class="screen active">
+        <div class="top-bar">
+            <div style="font-size: 16px;">لیگ قهرمانان</div>
+            <div class="coin-display" id="coins-display">0 🪙</div>
+        </div>
+        <h2>فوتبال حرفه‌ای</h2>
+        <button class="btn btn-play" onclick="startGame('penalty')">⚽ بازی پنالتی</button>
+        <button class="btn btn-league" onclick="startLeague()">🏆 لیگ قهرمانان</button>
+        <button class="btn btn-market" onclick="openScreen('market-screen')">🛒 بازار و تیم</button>
+    </div>
+
+    <div id="market-screen" class="screen">
+        <h2>بازار نقل و انتقالات 🛒</h2>
+        <div class="player-list" id="market-list"></div>
+        <button class="btn btn-back" onclick="openScreen('menu-screen')">🔙 بازگشت</button>
+    </div>
+
+    <div id="game-container">
+        <div id="scoreboard">
+            <div class="stat"><div class="stat-label">شوت</div><div class="stat-value" id="shots">0/5</div></div>
+            <div class="stat"><div class="stat-label">گل‌ها</div><div class="stat-value" id="goals">0</div></div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div id="hint">توپ رو بکش و به سمت دروازه شوت کن ⚽</div>
+        <div id="message"></div>
+        <button class="btn btn-back" style="position:absolute; bottom:10px; width:80%;" onclick="exitGame()">🔙 خروج</button>
+    </div><script>
+    const tg = window.Telegram.WebApp;
+    tg.ready(); tg.expand();
+    tg.setHeaderColor('#0a0a15'); tg.setBackgroundColor('#0a0a15');
+
+    // ==================== داده‌ها ====================
+    const HAIR_STYLES = ['short', 'long', 'curly', 'bald', 'beard', 'afro'];
+    const SKIN_TONES = ['#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524'];
+    const KITS = [
+        { id: 'default', name: 'کیت پیش‌فرض', color: '#00529F', price: 0 },
+        { id: 'neon', name: 'نئون', color: '#00ff88', price: 500 },
+        { id: 'gold', name: 'طلایی', color: '#FFD700', price: 1000 },
+        { id: 'barca', name: 'بارسا', color: '#A50044', price: 1500 },
+        { id: 'real', name: 'رئال', color: '#FFFFFF', price: 1500 }
+    ];
+
+    let ALL_PLAYERS = [];
+    function generateRealPlayers() {
+        const realNames = ["رونالدو", "مسی", "امباپه", "هالند", "دی بروین", "صلاح", "بنزما", "فن دایک", "مودریچ", "بلینگام", "عام ممد", "کامی", "عزیز", "حسین", "علی"];
+        for (let i = 0; i < 100; i++) {
+            let name = (i < realNames.length) ? realNames[i] : "بازیکن " + (i + 1);
+            let baseRating = 110 - Math.floor(i * 0.5); if (baseRating > 99) baseRating = 99; if (baseRating < 60) baseRating = 60;
+            let price = Math.floor(Math.pow(baseRating - 50, 2) * 1.5); if (i === 0) price = 0;
+            let hair = HAIR_STYLES[i % HAIR_STYLES.length];
+            if (name.includes("عام ممد")) hair = 'curly';
+            let celebration = "normal";
+            if (name.includes("رونالدو")) celebration = "siuuu";
+            
+            ALL_PLAYERS.push({ id: i, name: name, baseRating: baseRating, rating: baseRating, upgradeLevel: 0, price: price, skin: SKIN_TONES[i % SKIN_TONES.length], hair: hair, celebration: celebration });
+        }
+    }
+    generateRealPlayers();
+
+    let userData = { coins: 300, myTeam: [0], activePlayerId: 0, myKits: ['default'], activeKitId: 'default', leagueLevel: 0, weather: 'clear' };
+
+    function loadData() {
+        const saved = localStorage.getItem('footballProData');
+        if (saved) { 
+            userData = JSON.parse(saved); 
+            // آپدیت دیتاهای قدیمی
+            if(!userData.myKits) userData.myKits = ['default'];
+            if(!userData.activeKitId) userData.activeKitId = 'default';
+            if(!userData.leagueLevel) userData.leagueLevel = 0;
+        } else { saveData(); }
+        updateUI();
+    }
+    function saveData() { localStorage.setItem('footballProData', JSON.stringify(userData)); }
+    function updateUI() { document.getElementById('coins-display').innerText = userData.coins.toLocaleString() + " 🪙"; }
+
+    function openScreen(screenId) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(screenId).classList.add('active');
+        if (screenId === 'market-screen') renderMarket();
+    }
+
+    // ==================== بازار و ارتقا ====================
+    function renderMarket() {
+        const list = document.getElementById('market-list'); list.innerHTML = '';
+        ALL_PLAYERS.forEach(p => {
+            const isBought = userData.myTeam.includes(p.id);
+            const isActive = userData.activePlayerId === p.id;
+            const upgradeCost = Math.floor(p.baseRating * 10 * (p.upgradeLevel + 1));
+            
+            const div = document.createElement('div');
+            div.className = 'player-item' + (isBought ? ' bought' : '') + (isActive ? ' equipped' : '');
+            
+            let actionHtml = '';
+            if (isActive) {
+                actionHtml = `<span style="color:#FFD700;font-size:12px;">بازیکن فعال</span>`;
+            } else if (isBought) {
+                actionHtml = `<button class="select-btn" onclick="setActivePlayer(${p.id})">انتخاب</button>`;
+            } else {
+                actionHtml = `<button class="buy-btn" onclick="buyPlayer(${p.id})">${p.price} 🪙</button>`;
+            }
+
+            let upgradeHtml = '';
+            if (isBought && p.rating < 110) {
+                upgradeHtml = `<button class="upgrade-btn" onclick="upgradePlayer(${p.id})">ارتقا (${upgradeCost} 🪙)</button>`;
+            } else if (p.rating >= 110) {
+                upgradeHtml = `<span style="color:#00ff88; font-size:12px;">حداکثر قدرت</span>`;
+            }
+
+            div.innerHTML = `
+                <div class="player-info">
+                    <span class="p-name">${p.name} <span style="font-size:10px; color:#aaa;">(Lvl ${p.upgradeLevel})</span></span>
+                    <span class="p-rating">⭐ ${p.rating}</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%; margin-top:5px;">
+                    ${actionHtml}
+                    ${upgradeHtml}
+                </div>
+            `;
+            list.appendChild(div);
+        });
+    }
+
+    function buyPlayer(id) {
+        const player = ALL_PLAYERS.find(p => p.id === id);
+        if (userData.coins >= player.price) {
+            userData.coins -= player.price; userData.myTeam.push(player.id);
+            saveData(); updateUI(); renderMarket();
+        } else { tg.showAlert("❌ سکه کافی نداری!"); }
+    }
+
+    function setActivePlayer(id) { userData.activePlayerId = id; saveData(); renderMarket(); }
+
+    function upgradePlayer(id) {
+        const player = ALL_PLAYERS.find(p => p.id === id);
+        const cost = Math.floor(player.baseRating * 10 * (player.upgradeLevel + 1));
+        if (userData.coins >= cost) {
+            userData.coins -= cost;
+            player.upgradeLevel++;
+            player.rating = Math.min(110, player.rating + 2); // هر ارتقا ۲ تا اورال
+            saveData(); updateUI(); renderMarket();
+        } else { tg.showAlert("❌ سکه کافی نداری!"); }
+    }
+
+    // ==================== هسته بازی ====================
+    const gameCanvas = document.getElementById('gameCanvas');
+    const ctx = gameCanvas.getContext('2d');
+    const messageEl = document.getElementById('message');
+    const shotsEl = document.getElementById('shots');
+    const goalsEl = document.getElementById('goals');
+    const hintEl = document.getElementById('hint');
+
+    let state = { shots: 0, goals: 0, maxShots: 5, animating: false, gameOver: false, isCelebrating: false, isSuddenDeath: false };
+    const field = { goalW: 0, goalH: 0, goalX: 0, goalY: 0, groundY: 0 };
+    let ball = { x: 0, y: 0, r: 0, scale: 1, rotation: 0 };
+    let keeper = { x: 0, y: 0, w: 0, h: 0, targetX: 0 };
+    let weatherDrops = [];
+    let swipePoints = [];
+    let isSwiping = false;
+    
+    // حافظه دروازه بان برای یادگیری
+    let keeperMemory = { left: 0, center: 0, right: 0 };
+
+    function startGame(mode) {
+        userData.gameMode = mode;
+        document.getElementById('menu-screen').classList.remove('active');
+        const gameContainer = document.getElementById('game-container');
+        gameContainer.style.display = 'flex';
+        setTimeout(() => gameContainer.style.opacity = '1', 50);
+        
+        state = { shots: 0, goals: 0, maxShots: 5, animating: false, gameOver: false, isCelebrating: false, isSuddenDeath: false };
+        shotsEl.innerText = "0/5"; goalsEl.innerText = "0";
+        
+        // آب و هوای تصادفی
+        userData.weather = Math.random() > 0.7 ? 'rain' : 'clear';
+        weatherDrops = [];
+        if (userData.weather === 'rain') {
+            for(let i=0; i<50; i++) weatherDrops.push({ x: Math.random()*gameCanvas.width, y: Math.random()*gameCanvas.height, s: Math.random()*3+2 });
+        }
+        
+        resize(); resetPositions(); gameLoop();
+    }
+
+    function startLeague() {
+        userData.leagueLevel++;
+        tg.showAlert(`🏆 به لیگ سطح ${userData.leagueLevel} خوش آمدی!`);
+        startGame('penalty');
+    }
+
+    function exitGame() {
+        const gameContainer = document.getElementById('game-container');
+        gameContainer.style.opacity = '0';
+        setTimeout(() => { gameContainer.style.display = 'none'; openScreen('menu-screen'); }, 300);
+    }
+
+    function resize() {
+        const container = document.getElementById('game-container');
+        gameCanvas.width = container.clientWidth - 20;
+        gameCanvas.height = gameCanvas.width * 0.75;
+        updateField(); resetPositions();
+    }
+    window.addEventListener('resize', resize);
+
+    function updateField() {
+        field.goalW = gameCanvas.width * 0.7; field.goalH = field.goalW * 0.4;
+        field.goalX = (gameCanvas.width - field.goalW) / 2; field.goalY = gameCanvas.height * 0.15;
+        field.groundY = gameCanvas.height * 0.85;
+    }
+
+    function resetPositions() {
+        ball.x = gameCanvas.width / 2; ball.y = field.groundY;
+        const activeP = ALL_PLAYERS.find(p => p.id === userData.activePlayerId);
+        ball.r = gameCanvas.width * 0.025; ball.scale = 1; ball.rotation = 0;
+        
+        keeper.w = gameCanvas.width * 0.1; keeper.h = field.goalH * 0.6;
+        keeper.x = gameCanvas.width / 2; keeper.y = field.goalY + field.goalH - keeper.h;
+        keeper.targetX = keeper.x; 
+        swipePoints = []; isSwiping = false;
+        state.isCelebrating = false;
+    }
+
+    // صداها
+    let audioCtx; function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    function playBeep(freq, duration, type = 'sine', vol = 0.1) {
+        if (!audioCtx) return; const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime); gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration); osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + duration);
+    }
+    function soundKick() { playBeep(150, 0.1, 'square', 0.2); }
+    function soundGoal() { playBeep(523, 0.15, 'sine', 0.2); setTimeout(() => playBeep(659, 0.15, 'sine', 0.2), 150); setTimeout(() => playBeep(784, 0.3, 'sine', 0.2), 300); }
+    function soundSave() { playBeep(200, 0.2, 'sawtooth', 0.15); }        function drawField() {
+            const grassGrad = ctx.createLinearGradient(0, field.groundY, 0, gameCanvas.height); 
+            if (userData.weather === 'rain') {
+                grassGrad.addColorStop(0, '#0f3b13'); grassGrad.addColorStop(1, '#051a07');
+            } else {
+                grassGrad.addColorStop(0, '#1b5e20'); grassGrad.addColorStop(1, '#0d3b11');
+            }
+            ctx.fillStyle = grassGrad; ctx.fillRect(0, field.groundY, gameCanvas.width, gameCanvas.height - field.groundY);
+            
+            ctx.fillStyle = userData.weather === 'rain' ? '#050510' : '#0a0a15'; 
+            ctx.fillRect(0, 0, gameCanvas.width, field.groundY);
+            
+            if (userData.weather === 'rain') {
+                ctx.fillStyle = 'rgba(255,255,255,0.4)';
+                weatherDrops.forEach(d => {
+                    ctx.fillRect(d.x, d.y, 2, d.s * 3);
+                    d.y += d.s; d.x -= d.s * 0.2;
+                    if (d.y > gameCanvas.height) { d.y = 0; d.x = Math.random()*gameCanvas.width; }
+                });
+            }
+        }
+
+        function drawGoal() {
+            ctx.fillStyle = '#fff'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 10; const postW = 6;
+            ctx.fillRect(field.goalX - postW, field.goalY, postW, field.goalH); 
+            ctx.fillRect(field.goalX + field.goalW, field.goalY, postW, field.goalH); 
+            ctx.fillRect(field.goalX - postW, field.goalY - postW, field.goalW + postW * 2, postW);
+            ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 1;
+            for (let i = 0; i <= field.goalW; i += 15) { ctx.beginPath(); ctx.moveTo(field.goalX + i, field.goalY); ctx.lineTo(field.goalX + i, field.goalY + field.goalH); ctx.stroke(); }
+        }
+
+        function drawKeeper() {
+            const kx = keeper.x, ky = keeper.y;
+            ctx.fillStyle = '#e94560';
+            ctx.beginPath(); ctx.roundRect(kx - 10, ky + 10, 20, 20, 5); ctx.fill();
+            ctx.fillStyle = '#c62a45';
+            ctx.fillRect(kx - 20, ky + 15, 10, 6); ctx.fillRect(kx + 10, ky + 15, 10, 6);
+            ctx.fillStyle = '#ffdbac';
+            ctx.beginPath(); ctx.arc(kx, ky, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.beginPath(); ctx.arc(kx - 3, ky - 1, 1.5, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(kx + 3, ky - 1, 1.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillRect(kx - 5, ky - 4, 10, 2);
+        }
+
+        function drawBall() {
+            ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.rotation); const r = ball.r * ball.scale;
+            const grad = ctx.createRadialGradient(-r*0.3, -r*0.3, r*0.1, 0, 0, r); grad.addColorStop(0, '#ffffff'); grad.addColorStop(1, '#cccccc');
+            ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#333'; ctx.stroke(); ctx.restore();
+        }
+
+        function drawPlayerCharacter() {
+            const activeP = ALL_PLAYERS.find(p => p.id === userData.activePlayerId); if(!activeP) return;
+            const x = ball.x; const y = ball.y - 25; 
+            const kit = KITS.find(k => k.id === userData.activeKitId) || KITS[0];
+            
+            // بدن
+            ctx.fillStyle = kit.color;
+            ctx.beginPath(); ctx.roundRect(x - 10, y, 20, 25, 5); ctx.fill();
+            
+            // سر
+            ctx.fillStyle = activeP.skin;
+            ctx.beginPath(); ctx.arc(x, y - 10, 9, 0, Math.PI * 2); ctx.fill();
+            
+            // چهره
+            ctx.fillStyle = '#000';
+            ctx.beginPath(); ctx.arc(x - 3, y - 12, 1.5, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(x + 3, y - 12, 1.5, 0, Math.PI * 2); ctx.fill();
+            
+            // مو
+            ctx.fillStyle = '#111';
+            if (activeP.hair === 'curly') { for(let i=0; i<5; i++) { ctx.beginPath(); ctx.arc(x - 7 + i*3.5, y - 18, 4, 0, Math.PI*2); ctx.fill(); } }
+            else { ctx.beginPath(); ctx.roundRect(x - 8, y - 18, 16, 6, 3); ctx.fill(); }
+        }
+
+        function drawSwipeLine() {
+            if (swipePoints.length < 2) return;
+            ctx.beginPath(); ctx.moveTo(swipePoints[0].x, swipePoints[0].y);
+            for (let i = 1; i < swipePoints.length; i++) { ctx.lineTo(swipePoints[i].x, swipePoints[i].y); }
+            ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 4; ctx.stroke();
+        }
+
+        function drawCelebration() {
+            const activeP = ALL_PLAYERS.find(p => p.id === userData.activePlayerId);
+            ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(0, 0, gameCanvas.width, gameCanvas.height);
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 30px Arial'; ctx.textAlign = 'center';
+            if (activeP.celebration === 'siuuu') ctx.fillText('Siuuu! 🐐', gameCanvas.width/2, gameCanvas.height/2);
+            else ctx.fillText('GOAL! ⚽', gameCanvas.width/2, gameCanvas.height/2);
+        }
+
+        // ورودی لمسی
+        function getTouchPos(e) {
+            const rect = gameCanvas.getBoundingClientRect(); const touch = e.touches ? e.touches[0] : e;
+            return { x: (touch.clientX - rect.left) * (gameCanvas.width / rect.width), y: (touch.clientY - rect.top) * (gameCanvas.height / rect.height) };
+        }
+
+        gameCanvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); if (state.animating || state.gameOver) return; initAudio();
+            const pos = getTouchPos(e);
+            const distToBall = Math.hypot(pos.x - ball.x, pos.y - ball.y);
+            if (distToBall < gameCanvas.width * 0.3) { 
+                isSwiping = true; swipePoints = [{x: ball.x, y: ball.y}, {x: pos.x, y: pos.y}]; 
+            }
+        }, { passive: false });
+
+        gameCanvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); if (!isSwiping) return; const pos = getTouchPos(e); 
+            swipePoints.push({x: pos.x, y: pos.y});
+        }, { passive: false });
+
+        gameCanvas.addEventListener('touchend', (e) => {
+            e.preventDefault(); if (!isSwiping) return; isSwiping = false;
+            if (swipePoints.length > 5) {
+                const endPoint = swipePoints[swipePoints.length - 1];
+                const startPoint = swipePoints[0];
+                const dist = Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y);
+                if (dist > 30) { animateShootWithCurve(); return; }
+            }
+            swipePoints = [];
+        }, { passive: false });
+
+        function animateShootWithCurve() {
+            state.animating = true; state.shots++; shotsEl.textContent = `${state.shots}/${state.maxShots}`; hintEl.style.display = 'none'; soundKick();
+            
+            // هوش مصنوعی دروازه بان (بر اساس حافظه + رندوم)
+            let dir = 'center';
+            const endPoint = swipePoints[swipePoints.length - 1];
+            if (endPoint.x < gameCanvas.width / 3) dir = 'left';
+            else if (endPoint.x > gameCanvas.width * 2/3) dir = 'right';
+            
+            keeperMemory[dir]++; // ثبت جهت شوت
+            
+            let predictedDir = 'center';
+            if (keeperMemory.left > keeperMemory.right && keeperMemory.left > keeperMemory.center) predictedDir = 'left';
+            else if (keeperMemory.right > keeperMemory.left && keeperMemory.right > keeperMemory.center) predictedDir = 'right';
+
+            // شانس پیش‌بینی + سختی لیگ
+            let keeperDirChoice = Math.random() < (0.3 + (userData.leagueLevel * 0.05)) ? predictedDir : ['left','center','right'][Math.floor(Math.random()*3)];
+            
+            if (keeperDirChoice === 'left') keeper.targetX = field.goalX + keeper.w; 
+            else if (keeperDirChoice === 'right') keeper.targetX = field.goalX + field.goalW - keeper.w; 
+            else keeper.targetX = gameCanvas.width / 2;
+
+            const startX = ball.x, startY = ball.y; const startKeeperX = keeper.x;
+            let t = 0; const duration = 60;
+
+            const interval = setInterval(() => {
+                t++; const p = t / duration;
+                let targetIdx = Math.min(Math.floor(p * swipePoints.length), swipePoints.length - 1);
+                ball.x = swipePoints[targetIdx].x; ball.y = swipePoints[targetIdx].y;
+                ball.scale = 1 - p * 0.7; ball.rotation += 0.4;
+                keeper.x = startKeeperX + (keeper.targetX - startKeeperX) * Math.min(p * 1.5, 1);
+                
+                if (t >= duration) {
+                    clearInterval(interval); state.animating = false;
+                    const isInsideGoal = ball.x > field.goalX && ball.x < field.goalX + field.goalW && ball.y > field.goalY && ball.y < field.goalY + field.goalH;
+                    const kx = keeper.x, ky = keeper.y; 
+                    const hitKeeper = (ball.x > kx - 20 && ball.x < kx + 20 && ball.y > ky && ball.y < ky + 30);
+
+                    if (isInsideGoal && !hitKeeper) {
+                        state.goals++; goalsEl.textContent = state.goals;
+                        userData.coins += 50; saveData(); updateUI();
+                        soundGoal(); state.isCelebrating = true;
+                    } else {
+                        soundSave(); showMessage('🧤 سیو شد!', '#e94560');
+                    }
+
+                    setTimeout(() => {
+                        resetPositions();
+                        if (state.shots >= state.maxShots && !state.isSuddenDeath) {
+                            if (state.goals >= 5) { endGame(); } 
+                            else {
+                                // مساوی شد؟ برو مرگ ناگهانی
+                                state.isSuddenDeath = true;
+                                tg.showAlert("🔥 مرگ ناگهانی! هر کی اول گل بزنه برنده‌ست.");
+                                state.shots = 4; // یه شوت دیگه
+                                shotsEl.innerText = "مرگ ناگهانی";
+                            }
+                        } else if (state.isSuddenDeath && state.goals > 0) {
+                            endGame();
+                        }
+                    }, 1500);
+                }
+            }, 1000 / 60);
+        }
+
+        function showMessage(text, color) { messageEl.textContent = text; messageEl.style.color = color; messageEl.classList.add('show'); setTimeout(() => messageEl.classList.remove('show'), 1500); }
+
+        function endGame() {
+            state.gameOver = true;
+            setTimeout(() => { exitGame(); }, 2500);
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+            drawField(); drawGoal(); drawKeeper(); 
+            if (!state.isCelebrating) drawPlayerCharacter(); 
+            drawBall(); drawSwipeLine(); 
+            if (state.isCelebrating) drawCelebration();
+            requestAnimationFrame(gameLoop);
+        }
+
+        loadData();
+    </script>
+</body>
+</html>
